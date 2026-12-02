@@ -76,7 +76,7 @@
     },
     {
       "id": "language/glotlid-v4@ftz",
-      "source": "cis-lmu/glotlid@fc0c62756c81f8eac7cab140439f1334d5fa6a02",
+      "source": "cis-lmu/glotlid@e9592e0a9bc3b6f2a946de94faaa188d1dd6f522",
       "license": "Apache-2.0 with notices",
       "artifact": "model_v4.ftz",
       "runtime": {
