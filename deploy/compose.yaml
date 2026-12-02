@@ -6,6 +6,10 @@
 #
 # The API has no authentication. It is published on localhost only; put a reverse proxy
 # with access control in front of it.
+#
+# If you want to auto-start the PLAYGROUND to simplify testing via the browser run the 
+# following: `PLAYGROUND=true docker compose up -d`
+# Open up /playground in the browser and test.
 
 name: ddb-checks-selfhost
 
