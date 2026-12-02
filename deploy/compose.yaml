@@ -1,0 +1,80 @@
+# Self-hosted model server: `docker compose up -d` from this folder.
+#
+# First start: builds both images, downloads the models the checks use at their pinned
+# revisions and converts them to ONNX (a few GB, several minutes), then starts the server.
+# Later starts: the export step finds the models in the volume and exits at once.
+#
+# The API has no authentication. It is published on localhost only; put a reverse proxy
+# with access control in front of it.
+
+name: ddb-checks-selfhost
+
+services:
+  # One-off job: export every model in SERVE_MODELS that is not in the volume yet.
+  models:
+    build:
+      context: ..
+      dockerfile: eval/Dockerfile
+    image: ddb-checks/eval:selfhost
+    environment:
+      SERVE_MODELS: &models ${SERVE_MODELS:-toxicity/detoxify-unbiased@int8,language/glotlid-v4@ftz,nli/nli-deberta-v3-base@fp32,image-embed/siglip2-base-256@fp32,obscenity/freepik-eva02@fp32}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for variant in $$(echo "$$SERVE_MODELS" | tr ',' ' '); do
+          task=$${variant%%/*}; rest=$${variant#*/}
+          name=$${rest%@*}; precision=$${rest##*@}
+          if [ -f "/models/$$task/$$name/$$precision/meta.json" ]; then
+            echo "$$variant: already exported"
+          else
+            python -m ddb_eval export "$$variant"
+          fi
+        done
+    volumes:
+      - models:/models
+      - hf-cache:/cache
+    restart: "no"
+    networks: [backend]
+    security_opt:
+      - no-new-privileges:true
+
+  serve:
+    build:
+      context: ..
+      dockerfile: serve/Dockerfile
+      target: runtime
+      args:
+        PLAYGROUND: ${PLAYGROUND:-false}   # true adds the /playground test page
+    image: ddb-checks/serve:selfhost
+    container_name: ddb-checks
+    ports:
+      - "127.0.0.1:${SERVE_PORT:-8000}:8000"   # only the proxy on the host can reach it
+    depends_on:
+      models:
+        condition: service_completed_successfully
+    environment:
+      SERVE_MODELS: *models
+    volumes:
+      - models:/models:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    # All five models use about 4.5 GB at rest; image requests add up to about 1 GB.
+    mem_limit: 8g
+    restart: unless-stopped
+    networks: [backend]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 60s
+
+networks:
+  backend: {}
+
+volumes:
+  models: {}
+  hf-cache: {}
